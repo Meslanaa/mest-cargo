@@ -1461,6 +1461,12 @@ fn build_base_args(
 
     trim_paths_args(cmd, build_runner, unit, &trim_paths)?;
 
+    // Mest's memory lints are on for the project's own code. They come before
+    // `[lints]`, so a project can turn them off there.
+    if unit.is_local() && !unit.is_std && bcx.rustc().verbose_version.contains("(Mest ") {
+        cmd.arg("-Wmest_memory");
+    }
+
     match compute_cap_lints(bcx, unit) {
         None | Some(CapLints::Warn) => {
             cmd.args(unit.pkg.manifest().lint_rustflags());

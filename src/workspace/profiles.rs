@@ -787,7 +787,12 @@ impl Profile {
         Profile {
             name: "release".into(),
             root: ProfileRoot::Release,
+            // Mest favours small programs: whole-program optimization drops code that
+            // no crate reaches. Speed is kept: "s" saved about 5% more but slowed text work.
+            // A project can still override each value in Cargo.toml.
             opt_level: "3".into(),
+            lto: Lto::Bool(true),
+            codegen_units: Some(1),
             ..Profile::default()
         }
     }

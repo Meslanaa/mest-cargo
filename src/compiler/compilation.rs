@@ -17,6 +17,7 @@ use crate::compiler::apply_env_config;
 use crate::compiler::{CompileKind, Unit, UnitHash};
 use crate::util::{CargoResult, GlobalContext};
 use crate::workspace::Package;
+use crate::workspace::profiles::ProfileRoot;
 
 /// Represents the kind of process we are creating.
 #[derive(Debug)]
@@ -236,8 +237,19 @@ impl<'gctx> Compilation<'gctx> {
         if self.gctx.extra_verbose() {
             rustc.display_env_vars();
         }
+        self.add_small_std(&mut rustc, unit);
         let cmd = fill_rustc_tool_env(rustc, unit);
         self.fill_env(cmd, &unit.pkg, None, unit.kind, ToolKind::Rustc)
+    }
+
+    fn add_small_std(&self, cmd: &mut ProcessBuilder, unit: &Unit) {
+        if let Some(sysroot) = self
+            .sysroot_target_libdir
+            .get(&unit.kind)
+            .and_then(|libdir| small_std(self.gctx, libdir, unit))
+        {
+            cmd.arg("--sysroot").arg(sysroot);
+        }
     }
 
     /// Returns a [`ProcessBuilder`] for running `rustdoc`.
@@ -250,6 +262,7 @@ impl<'gctx> Compilation<'gctx> {
         if self.gctx.extra_verbose() {
             rustdoc.display_env_vars();
         }
+        self.add_small_std(&mut rustdoc, unit);
         let cmd = fill_rustc_tool_env(rustdoc, unit);
         let mut cmd = self.fill_env(cmd, &unit.pkg, script_metas, unit.kind, ToolKind::Rustdoc)?;
         cmd.retry_with_argfile(true);
@@ -475,6 +488,28 @@ impl<'gctx> Compilation<'gctx> {
 
 /// Prepares a `rustc_tool` process with additional environment variables
 /// that are only relevant in a context that has a unit
+/// Sysroot holding Mest's size-optimized standard library, for release builds.
+///
+/// Every unit of one build shares a profile root, build scripts and proc macros
+/// included, so crates built against different standard libraries never meet.
+/// `MEST_STD=full` or an explicit `--sysroot` selects the regular library.
+pub(crate) fn small_std(gctx: &GlobalContext, libdir: &Path, unit: &Unit) -> Option<PathBuf> {
+    if unit.profile.root != ProfileRoot::Release
+        || unit.is_std
+        || gctx.get_env_os("MEST_STD").is_some_and(|v| v == "full")
+        || unit.rustflags.iter().any(|f| f.starts_with("--sysroot"))
+    {
+        return None;
+    }
+    // `libdir` is `<sysroot>/lib/rustlib/<target>/lib`.
+    let sysroot = libdir.ancestors().nth(4)?;
+    let small = sysroot.join("lib").join("mest-small");
+    small
+        .join(libdir.strip_prefix(sysroot).ok()?)
+        .is_dir()
+        .then_some(small)
+}
+
 fn fill_rustc_tool_env(mut cmd: ProcessBuilder, unit: &Unit) -> ProcessBuilder {
     if unit.target.is_executable() {
         let name = unit

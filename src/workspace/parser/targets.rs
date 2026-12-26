@@ -409,9 +409,11 @@ fn legacy_bin_path(package_root: &Path, name: &str, has_lib: bool) -> Option<Pat
         }
     }
 
-    let rel_path = Path::new("src").join("main.rs");
-    if package_root.join(&rel_path).exists() {
-        return Some(rel_path);
+    for main in ["main.rs", "main.mest"] {
+        let rel_path = Path::new("src").join(main);
+        if package_root.join(&rel_path).exists() {
+            return Some(rel_path);
+        }
     }
 
     let default_bin_dir_name = Path::new("src").join("bin");
@@ -731,11 +733,13 @@ fn inferred_lib(package_root: &Path) -> Option<PathBuf> {
 }
 
 fn inferred_bins(package_root: &Path, package_name: &str) -> Vec<(String, PathBuf)> {
-    let main = "src/main.rs";
     let mut result = Vec::new();
-    if package_root.join(main).exists() {
-        let main = PathBuf::from(main);
-        result.push((package_name.to_string(), main));
+    // `main.mest` is the short form of the main file. `main.rs` wins if both exist.
+    if let Some(main) = ["src/main.rs", "src/main.mest"]
+        .into_iter()
+        .find(|main| package_root.join(main).exists())
+    {
+        result.push((package_name.to_string(), PathBuf::from(main)));
     }
     let default_bin_dir_name = Path::new("src").join("bin");
     result.extend(infer_from_directory(package_root, &default_bin_dir_name));
@@ -760,7 +764,7 @@ fn infer_from_directory(package_root: &Path, relpath: &Path) -> Vec<(String, Pat
 fn infer_any(package_root: &Path, entry: &DirEntry) -> Option<(String, PathBuf)> {
     if entry.file_type().map_or(false, |t| t.is_dir()) {
         infer_subdirectory(package_root, entry)
-    } else if entry.path().extension().and_then(|p| p.to_str()) == Some("rs") {
+    } else if entry.path().extension().and_then(|p| p.to_str()).is_some_and(|e| matches!(e, "rs" | "mest")) {
         infer_file(package_root, entry)
     } else {
         None

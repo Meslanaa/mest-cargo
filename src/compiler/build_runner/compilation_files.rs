@@ -11,6 +11,7 @@ use cargo_util_schemas::manifest::TomlTrimPaths;
 use tracing::debug;
 
 use super::{BuildContext, BuildRunner, CompileKind, FileFlavor, Layout};
+use crate::compiler::compilation;
 use crate::compiler::trim_paths;
 use crate::compiler::{CompileMode, CompileTarget, CrateType, FileType, Unit};
 use crate::util::{self, CargoResult, OnceExt, StableHasher};
@@ -782,6 +783,13 @@ fn compute_metadata(
     // settings like debuginfo and whatnot.
     unit.profile.hash(&mut shared_hasher);
     unit.mode.hash(&mut shared_hasher);
+    // Crates built against the small and the full standard library cannot be mixed.
+    bcx.target_data
+        .get_info(unit.kind)
+        .is_some_and(|info| {
+            compilation::small_std(bcx.gctx, &info.sysroot_target_libdir, unit).is_some()
+        })
+        .hash(&mut shared_hasher);
     build_runner.lto[unit].hash(&mut shared_hasher);
 
     // Artifacts compiled for the host should have a different
