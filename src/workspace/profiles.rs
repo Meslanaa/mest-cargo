@@ -787,11 +787,13 @@ impl Profile {
         Profile {
             name: "release".into(),
             root: ProfileRoot::Release,
-            // Mest favours small programs: whole-program optimization drops code that
-            // no crate reaches. Speed is kept: "s" saved about 5% more but slowed text work.
+            // Mest favours small programs. The program and the standard library are
+            // optimized together, which drops what nobody uses. Packages are built side by
+            // side: merging them as well took four times as long and saved nothing.
+            // Speed is kept: "s" saved about 5% more but slowed text work.
             // A project can still override each value in Cargo.toml.
             opt_level: "3".into(),
-            lto: Lto::Bool(true),
+            lto: Lto::Named("std".into()),
             codegen_units: Some(1),
             ..Profile::default()
         }

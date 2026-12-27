@@ -24,6 +24,10 @@ pub enum Lto {
     /// "fat" LTO.
     Run(Option<InternedString>),
 
+    /// Mest's `lto = "std"`: rustc merges this crate and the standard library, and links the
+    /// packages in between as ordinary objects. They can be built side by side.
+    RunStd,
+
     /// LTO has been explicitly listed as "off". This means no thin-local-LTO,
     /// no LTO anywhere, I really mean it!
     Off,
@@ -50,6 +54,7 @@ pub fn generate(bcx: &BuildContext<'_, '_>) -> CargoResult<HashMap<Unit, Lto>> {
             // LTO not requested, no need for bitcode.
             profiles::Lto::Bool(false) => Lto::OnlyObject,
             profiles::Lto::Off => Lto::Off,
+            profiles::Lto::Named(name) if name == "std" => Lto::OnlyObject,
             _ => {
                 let crate_types = unit.target.rustc_crate_types();
                 if unit.target.for_host() {
@@ -120,6 +125,7 @@ fn calculate(
         // Note that this ignores the `parent_lto` because this isn't a
         // linkable crate type; this unit is not being embedded in the parent.
         match unit.profile.lto {
+            profiles::Lto::Named(s) if s == "std" => Lto::RunStd,
             profiles::Lto::Named(s) => Lto::Run(Some(s)),
             profiles::Lto::Off => Lto::Off,
             profiles::Lto::Bool(true) => Lto::Run(None),
@@ -131,6 +137,8 @@ fn calculate(
             (Lto::Run(_), false) => Lto::OnlyBitcode,
             // LTO when something needs object code.
             (Lto::Run(_), true) | (Lto::OnlyBitcode, true) => lto_when_needs_object(&crate_types),
+            // Only the standard library is merged, so packages need object code.
+            (Lto::RunStd, _) => Lto::OnlyObject,
             // LTO is disabled, continue to disable it.
             (Lto::Off, _) => Lto::Off,
             // If this doesn't have any requirements, or the requirements are
@@ -157,6 +165,8 @@ fn calculate(
                 // see this twice then it means, for example, two unit tests
                 // depend on a binary, which is normal.
                 (Lto::Run(s), _) | (_, &Lto::Run(s)) => Lto::Run(s),
+
+                (Lto::RunStd, _) | (_, Lto::RunStd) => Lto::RunStd,
 
                 // Off means off! This has the same reasoning as `Lto::Run`.
                 (Lto::Off, _) | (_, Lto::Off) => Lto::Off,

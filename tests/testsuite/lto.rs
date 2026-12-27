@@ -965,3 +965,32 @@ From [ROOTURL]/registry
 "#]])
         .run();
 }
+
+// Mest's default: packages are ordinary objects, only the program is merged with `std`.
+#[cargo_test]
+fn std_lto() {
+    let p = project()
+        .file(
+            "Cargo.toml",
+            r#"
+                [package]
+                name = "foo"
+                edition = "2021"
+
+                [dependencies]
+                bar = { path = "bar" }
+            "#,
+        )
+        .file("src/main.rs", "fn main() { println!(\"{}\", bar::bar(1)); }")
+        .file("bar/Cargo.toml", &basic_manifest("bar", "0.0.1"))
+        .file(
+            "bar/src/lib.rs",
+            "#[inline(never)] pub fn bar(n: u8) -> String { format!(\"{n:03}\") }",
+        )
+        .build();
+    p.cargo("build --release -v")
+        .with_stderr_contains("[..]--crate-name bar [..]-C embed-bitcode=no -C split-codegen=0[..]")
+        .with_stderr_contains("[..]--crate-name foo [..]-C lto=fat -C split-codegen=0[..]")
+        .run();
+    p.process(&p.release_bin("foo")).with_stdout_data("001\n").run();
+}

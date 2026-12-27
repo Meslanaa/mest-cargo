@@ -1650,6 +1650,7 @@ fn lto_args(build_runner: &BuildRunner<'_, '_>, unit: &Unit) -> Vec<OsString> {
     };
     match build_runner.lto[unit] {
         lto::Lto::Run(None) => push("lto"),
+        lto::Lto::RunStd => push("lto=fat"),
         lto::Lto::Run(Some(s)) => push(&format!("lto={}", s)),
         lto::Lto::Off => {
             push("lto=off");
@@ -1658,6 +1659,11 @@ fn lto_args(build_runner: &BuildRunner<'_, '_>, unit: &Unit) -> Vec<OsString> {
         lto::Lto::ObjectAndBitcode => {} // this is rustc's default
         lto::Lto::OnlyBitcode => push("linker-plugin-lto"),
         lto::Lto::OnlyObject => push("embed-bitcode=no"),
+    }
+    // Mest's `lto = "std"` also lets rustc optimize a big crate on several cores.
+    let std_lto = crate::workspace::profiles::Lto::Named("std".into());
+    if unit.profile.lto == std_lto && !unit.target.for_host() {
+        push("split-codegen=0");
     }
     result
 }
